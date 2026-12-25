@@ -23,8 +23,9 @@ class EditEntrega extends EditRecord
     {
         return [
             DeleteAction::make()
-                ->visible(fn (): bool =>
-                    auth()->user()?->can('entregas.delete') ?? false
+                ->visible(fn (Entrega $record): bool =>
+                    $record->devoluciones()->doesntExist()
+                    && (auth()->user()?->can('entregas.delete') ?? false)
                 )
                 ->before(function (Entrega $record): void {
                     abort_unless(

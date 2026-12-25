@@ -25,7 +25,8 @@ class AdminPanelProvider extends PanelProvider
 {
     public function panel(Panel $panel): Panel
     {
-        $configuracion = ConfiguracionSistema::query()->first();
+        // Si la tabla aún no existe (instalación nueva o pruebas), usa los valores por defecto.
+        $configuracion = rescue(fn () => ConfiguracionSistema::query()->first(), null, false);
 
         $nombreSistema = $configuracion?->nombre_sistema ?: 'Códigos Acabados';
 

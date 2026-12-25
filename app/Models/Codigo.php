@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
@@ -16,12 +17,14 @@ class Codigo extends Model
     protected $fillable = [
         'codigo',
         'stock',
+        'stock_incompletos',
     ];
 
     protected function casts(): array
     {
         return [
             'stock' => 'integer',
+            'stock_incompletos' => 'integer',
         ];
     }
 
@@ -41,7 +44,7 @@ class Codigo extends Model
     {
         return LogOptions::defaults()
             ->useLogName('codigos')
-            ->logOnly(['codigo', 'stock'])
+            ->logOnly(['codigo', 'stock', 'stock_incompletos'])
             ->logOnlyDirty()
             ->dontLogEmptyChanges()
             ->setDescriptionForEvent(
@@ -52,6 +55,12 @@ class Codigo extends Model
                     default => $evento,
                 }
             );
+    }
+
+    /** Dueña del código. */
+    public function trabajador(): BelongsTo
+    {
+        return $this->belongsTo(Trabajador::class);
     }
 
     public function entregas(): HasMany

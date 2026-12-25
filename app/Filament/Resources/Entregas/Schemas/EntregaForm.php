@@ -21,11 +21,55 @@ class EntregaForm
         return $schema
             ->columns(1)
             ->components([
-                Section::make('Datos de la entrega')
-                    ->description('El stock del código baja al registrar la entrega. Para corregir el código o los rollos entregados, elimina la entrega y créala de nuevo.')
-                    ->icon(Heroicon::OutlinedClipboardDocumentCheck)
-                    ->columns(['default' => 1, 'md' => 2])
+                Section::make('¿A quién se le entrega?')
+                    ->description('Cada persona tiene un solo código. Si ya tiene uno, se elige solo.')
+                    ->icon(Heroicon::OutlinedUser)
+                    ->columns(['default' => 1, 'md' => 3])
                     ->components([
+                        Select::make('trabajador_id')
+                            ->label('Trabajador')
+                            ->relationship(
+                                name: 'trabajador',
+                                titleAttribute: 'nombre',
+                                modifyQueryUsing: fn (Builder $query, string $operation): Builder => $query
+                                    ->with('servicio')
+                                    ->when($operation === 'create', fn (Builder $q) => $q->where('activo', true)),
+                            )
+                            ->getOptionLabelFromRecordUsing(
+                                fn (Trabajador $record): string => $record->nombre . ' · ' . $record->procedencia()
+                            )
+                            ->searchable(['nombre'])
+                            ->preload()
+                            ->required()
+                            ->live()
+                            ->afterStateUpdated(function (?string $state, Set $set): void {
+                                $set('codigo_id', Codigo::query()->where('trabajador_id', $state ?? 0)->value('id'));
+                                $set('rollos_entregados', null);
+                                $set('incompletos_entregados', null);
+                            })
+                            ->disabledOn('edit'),
+
+                        Select::make('codigo_id')
+                            ->label('Código')
+                            ->relationship(
+                                name: 'codigo',
+                                titleAttribute: 'codigo',
+                                modifyQueryUsing: fn (Builder $query, Get $get, string $operation): Builder => $operation === 'create'
+                                    ? self::codigosPermitidos($query, $get('trabajador_id'))
+                                    : $query,
+                            )
+                            ->searchable(['codigo'])
+                            ->preload()
+                            ->required()
+                            ->live()
+                            ->helperText(fn (Get $get, string $operation): ?string => match (true) {
+                                $operation === 'edit' => null,
+                                blank($get('trabajador_id')) => 'Primero elige a la persona.',
+                                self::codigo($get)?->trabajador_id !== null => 'Es su código asignado.',
+                                default => 'Solo aparecen códigos libres. Quedará asignado a esta persona.',
+                            })
+                            ->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || blank($get('trabajador_id'))),
+
                         DatePicker::make('fecha')
                             ->label('Fecha')
                             ->required()
@@ -33,100 +77,80 @@ class EntregaForm
                             ->maxDate(now())
                             ->native(false)
                             ->displayFormat('d/m/Y'),
+                    ]),
 
-                        Select::make('trabajador_id')
-                            ->label('Trabajador')
-                            ->relationship(
-                                name: 'trabajador',
-                                titleAttribute: 'nombre',
-                                modifyQueryUsing: fn (Builder $query, string $operation): Builder => $operation === 'create'
-                                    ? $query->where('activo', true)
-                                    : $query,
-                            )
-                            ->getOptionLabelFromRecordUsing(
-                                fn (Trabajador $record): string => $record->nombre
-                                    . ' · ' . $record->tipo->getLabel()
-                                    . ($record->activo ? '' : ' (inactivo)')
-                            )
-                            ->searchable(['nombre'])
-                            ->preload()
-                            ->required(),
-
-                        Select::make('codigo_id')
-                            ->label('Código')
-                            ->relationship(
-                                name: 'codigo',
-                                titleAttribute: 'codigo',
-                                modifyQueryUsing: fn (Builder $query, string $operation): Builder => $operation === 'create'
-                                    ? $query->where('stock', '>', 0)
-                                    : $query,
-                            )
-                            ->getOptionLabelFromRecordUsing(
-                                fn (Codigo $record): string => $record->codigo . ' (stock: ' . $record->stock . ')'
-                            )
-                            ->searchable(['codigo'])
-                            ->preload()
-                            ->required()
-                            ->live()
-                            ->afterStateUpdated(fn (Get $get, Set $set) => self::calcularRestantes($get, $set))
-                            ->disabledOn('edit'),
-
-                        TextInput::make('rollos_entregados')
-                            ->label('Rollos entregados')
-                            ->placeholder('Ej. 2')
-                            ->helperText(
-                                fn (Get $get, string $operation): ?string => $operation === 'create'
-                                    ? (filled($get('codigo_id'))
-                                        ? 'Disponible: ' . (Codigo::find($get('codigo_id'))?->stock ?? 0)
-                                        : 'Primero elige el código.')
-                                    : null
-                            )
-                            ->required()
-                            ->numeric()
-                            ->integer()
-                            ->minValue(1)
-                            ->maxValue(
-                                fn (Get $get, string $operation): ?int => $operation === 'create'
-                                    ? Codigo::find($get('codigo_id'))?->stock
-                                    : null
-                            )
-                            ->validationMessages([
-                                'max' => 'Solo hay :max rollo(s) disponible(s) de este código.',
-                            ])
-                            ->live(debounce: 400)
-                            ->afterStateUpdated(fn (Get $get, Set $set) => self::calcularRestantes($get, $set))
-                            ->disabled(
-                                fn (Get $get, string $operation): bool => $operation === 'edit' || blank($get('codigo_id'))
+                Section::make('Rollos')
+                    ->description('Para corregir cantidades, elimina la entrega y créala de nuevo.')
+                    ->icon(Heroicon::OutlinedCube)
+                    ->columns(['default' => 1, 'sm' => 2, 'md' => 3])
+                    ->components([
+                        self::cantidad('rollos_entregados', 'Completos', 'stock')
+                            ->rule(
+                                fn (Get $get) => function (string $atributo, mixed $valor, \Closure $fail) use ($get): void {
+                                    if ((int) $valor + (int) $get('incompletos_entregados') < 1) {
+                                        $fail('Entrega al menos un rollo, completo o incompleto.');
+                                    }
+                                }
                             ),
 
+                        self::cantidad('incompletos_entregados', 'Incompletos', 'stock_incompletos'),
+
                         TextInput::make('rollos_restantes')
-                            ->label('Rollos restantes')
-                            ->helperText('Stock del código después de esta entrega. Se calcula solo.')
+                            ->label('Quedan en stock')
+                            ->helperText('Se calcula solo.')
                             ->placeholder('—')
-                            ->numeric()
                             ->disabled()
                             ->dehydrated(false),
                     ]),
             ]);
     }
 
-    /**
-     * Rollos restantes = stock del código − rollos a entregar (en vivo).
-     * Si falta algún dato o no alcanza el stock, el campo queda vacío.
-     */
+    protected static function cantidad(string $campo, string $etiqueta, string $columnaStock): TextInput
+    {
+        return TextInput::make($campo)
+            ->label($etiqueta)
+            ->placeholder('0')
+            ->helperText(fn (Get $get, string $operation): ?string => $operation === 'create' && self::codigo($get)
+                ? 'Disponibles: ' . self::codigo($get)->{$columnaStock}
+                : null)
+            ->integer()
+            ->required(false)
+            ->dehydrateStateUsing(fn (mixed $state): int => (int) $state)
+            ->minValue(0)
+            ->maxValue(fn (Get $get, string $operation): ?int => $operation === 'create'
+                ? self::codigo($get)?->{$columnaStock}
+                : null)
+            ->validationMessages(['max' => 'Solo hay :max disponible(s) de este código.'])
+            ->live(debounce: 400)
+            ->afterStateUpdated(fn (Get $get, Set $set) => self::calcularRestantes($get, $set))
+            ->disabled(fn (Get $get, string $operation): bool => $operation === 'edit' || blank($get('codigo_id')));
+    }
+
+    /** Su código si ya tiene uno; si no, los códigos libres con rollos. */
+    protected static function codigosPermitidos(Builder $query, mixed $trabajadorId): Builder
+    {
+        $tieneCodigo = Codigo::query()->where('trabajador_id', $trabajadorId ?? 0)->exists();
+
+        return $tieneCodigo
+            ? $query->where('trabajador_id', $trabajadorId)
+            : $query->whereNull('trabajador_id')
+                ->where(fn (Builder $q) => $q->where('stock', '>', 0)->orWhere('stock_incompletos', '>', 0));
+    }
+
+    protected static function codigo(Get $get): ?Codigo
+    {
+        return filled($get('codigo_id')) ? Codigo::find($get('codigo_id')) : null;
+    }
+
     protected static function calcularRestantes(Get $get, Set $set): void
     {
-        $codigoId = $get('codigo_id');
-        $entregados = $get('rollos_entregados');
+        $codigo = self::codigo($get);
+        $entregados = (int) $get('rollos_entregados') + (int) $get('incompletos_entregados');
 
-        if (blank($codigoId) || blank($entregados)) {
-            $set('rollos_restantes', null);
+        $restantes = $codigo && $entregados > 0
+            ? $codigo->stock + $codigo->stock_incompletos - $entregados
+            : null;
 
-            return;
-        }
-
-        $restantes = (Codigo::find($codigoId)?->stock ?? 0) - (int) $entregados;
-
-        $set('rollos_restantes', $restantes >= 0 ? $restantes : null);
+        $set('rollos_restantes', $restantes !== null && $restantes >= 0 ? $restantes : null);
     }
 }

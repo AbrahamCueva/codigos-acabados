@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Trabajadors\Pages;
 use App\Filament\Resources\Trabajadors\TrabajadorResource;
 use App\Models\Trabajador;
 use Filament\Actions\DeleteAction;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 
 class EditTrabajador extends EditRecord
@@ -17,6 +18,24 @@ class EditTrabajador extends EditRecord
             auth()->user()?->can('trabajadores.update'),
             403
         );
+    }
+
+    protected function afterSave(): void
+    {
+        if (! $this->record->wasChanged('activo') || $this->record->activo) {
+            return;
+        }
+
+        $pendientes = $this->record->entregasPendientes()->count();
+
+        if ($pendientes > 0) {
+            Notification::make()
+                ->title('Todavía no devolvió su código')
+                ->body("{$this->record->nombre} tiene {$pendientes} entrega(s) por devolver del código {$this->record->codigo?->codigo}.")
+                ->warning()
+                ->persistent()
+                ->send();
+        }
     }
 
     protected function getHeaderActions(): array

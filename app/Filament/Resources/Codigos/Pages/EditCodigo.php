@@ -32,8 +32,11 @@ class EditCodigo extends EditRecord
             );
         }
 
+        $incompletosOriginal = $this->record->getOriginal('stock_incompletos');
+        $incompletosNuevo = $this->data['stock_incompletos'] ?? $incompletosOriginal;
+
         // Verificar cambios en el stock.
-        if ($stockNuevo != $stockOriginal) {
+        if ($stockNuevo != $stockOriginal || $incompletosNuevo != $incompletosOriginal) {
             abort_unless(
                 $usuario->can('codigos.update_stock'),
                 403,

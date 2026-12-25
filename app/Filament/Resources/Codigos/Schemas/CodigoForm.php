@@ -17,7 +17,7 @@ class CodigoForm
                 Section::make('Datos del código')
                     ->description('Cuando llegan códigos nuevos, actualiza el stock desde aquí.')
                     ->icon(Heroicon::OutlinedQrCode)
-                    ->columns(['default' => 1, 'md' => 2])
+                    ->columns(['default' => 1, 'md' => 3])
                     ->components([
                         TextInput::make('codigo')
                             ->label('Código')
@@ -44,29 +44,28 @@ class CodigoForm
                                 ) ?? false
                             ),
 
-                        TextInput::make('stock')
-                            ->label('Stock')
-                            ->helperText('Se queda en 0 cuando se acaba, hasta que lleguen nuevos.')
-                            ->required()
-                            ->numeric()
-                            ->integer()
-                            ->minValue(0)
-                            ->default(0)
-                            ->disabled(fn (string $operation): bool =>
-                                ! auth()->user()?->can(
-                                    $operation === 'create'
-                                        ? 'codigos.create'
-                                        : 'codigos.update_stock'
-                                )
-                            )
-                            ->dehydrated(fn (string $operation): bool =>
-                                auth()->user()?->can(
-                                    $operation === 'create'
-                                        ? 'codigos.create'
-                                        : 'codigos.update_stock'
-                                ) ?? false
-                            ),
+                        self::stock('stock', 'Rollos completos')
+                            ->helperText('Se queda en 0 cuando se acaba, hasta que lleguen nuevos.'),
+
+                        self::stock('stock_incompletos', 'Rollos incompletos')
+                            ->helperText('Rollos ya empezados que devolvieron.'),
                     ]),
             ]);
+    }
+
+    protected static function stock(string $campo, string $etiqueta): TextInput
+    {
+        $puede = fn (string $operation): bool => auth()->user()?->can(
+            $operation === 'create' ? 'codigos.create' : 'codigos.update_stock'
+        ) ?? false;
+
+        return TextInput::make($campo)
+            ->label($etiqueta)
+            ->required()
+            ->integer()
+            ->minValue(0)
+            ->default(0)
+            ->disabled(fn (string $operation): bool => ! $puede($operation))
+            ->dehydrated(fn (string $operation): bool => $puede($operation));
     }
 }

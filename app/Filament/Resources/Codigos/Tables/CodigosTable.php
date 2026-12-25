@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Codigos\Tables;
 
+use App\Models\Codigo;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -21,12 +22,21 @@ class CodigosTable
                     ->sortable()
                     ->weight('medium'),
 
-                TextColumn::make('stock')
+                TextColumn::make('trabajador.nombre')
+                    ->label('Pertenece a')
+                    ->placeholder('Libre')
+                    ->searchable()
+                    ->wrap(),
+
+                // Lo que queda en total, completos e incompletos.
+                TextColumn::make('stock_total')
                     ->label('Stock')
+                    ->state(fn (Codigo $record): int => $record->stock + $record->stock_incompletos)
                     ->badge()
-                    ->sortable()
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query
+                        ->orderByRaw('stock + stock_incompletos ' . ($direction === 'desc' ? 'desc' : 'asc')))
                     ->alignCenter()
-                    ->color(fn(int $state): string => match (true) {
+                    ->color(fn (int $state): string => match (true) {
                         $state === 0 => 'danger',
                         $state <= 5 => 'warning',
                         default => 'success',
@@ -43,7 +53,7 @@ class CodigosTable
                 Filter::make('agotados')
                     ->label('Solo agotados')
                     ->toggle()
-                    ->query(fn(Builder $query): Builder => $query->where('stock', 0)),
+                    ->query(fn(Builder $query): Builder => $query->where('stock', 0)->where('stock_incompletos', 0)),
             ])
             ->recordActions([
                 EditAction::make()

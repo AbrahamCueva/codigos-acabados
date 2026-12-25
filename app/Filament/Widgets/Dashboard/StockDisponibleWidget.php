@@ -25,6 +25,7 @@ class StockDisponibleWidget extends StatsOverviewWidget
                 'Stock disponible',
                 number_format(
                     (int) Codigo::query()->sum('stock')
+                        + (int) Codigo::query()->sum('stock_incompletos')
                 )
             )
                 ->description('Rollos disponibles en inventario')
